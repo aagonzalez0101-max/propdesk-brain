@@ -140,18 +140,28 @@ def download(a, path):
 
 
 def merge_ledger(local_txt, remote_txt):
-    """10/11: laptop and cloud both write live_paper.jsonl (laptop logs bets, cloud grades them). Union by (ts, selection); when both
-    sides have a row, keep the one with the result filled (graded beats pending); else the local copy."""
+    """10/11: laptop and cloud both write live_paper.jsonl (laptop logs bets, cloud grades them). Union by bet identity; when both
+    sides have a row, keep the one with the result filled (graded beats pending); else the local copy.
+    11/28 BUG FIX: the key was (ts, selection) only -- slips logged together share a ts and have no selection, so they collapsed into
+    one and the rest were dropped. Stake and legs are part of the identity now (grading never changes them)."""
+    def ident(r):
+        raw = r.get("legs") or []
+        raw = raw if isinstance(raw, list) else [raw]                     # some old rows store a leg count
+        legs = tuple((str(g.get("player")), str(g.get("stat")), str(g.get("line")), str(g.get("side"))) if isinstance(g, dict) else str(g)
+                     for g in raw)
+        return (r.get("ts"), r.get("selection"), r.get("stake"), legs, None if legs else (r.get("market"), r.get("system_tag"), r.get("date")))
+
     def rows(t):
         out = {}
         for l in t.splitlines():
             if l.strip():
                 r = json.loads(l)
-                out[(r.get("ts"), r.get("selection"))] = r
+                out[ident(r)] = r
         return out
     L, R = rows(local_txt), rows(remote_txt)
+    ungraded = lambda r: r.get("result") in (None, "", "PENDING")        # 11/28: "PENDING" counted as graded, so a real result never replaced it
     for k, r in R.items():
-        if k not in L or (L[k].get("result") is None and r.get("result") is not None):
+        if k not in L or (ungraded(L[k]) and not ungraded(r)):
             L[k] = r
     NL = chr(10)
     return NL.join(json.dumps(r, ensure_ascii=False) for r in sorted(L.values(), key=lambda r: r.get("ts") or "")) + NL
