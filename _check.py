@@ -423,7 +423,11 @@ def run_all():
 
 def show(label, g):
     fails = [i for i in g if g[i][0] == F]
-    print("\n%s  ->  %s" % (label, "CLEAN" if not fails else "FAILS gate " + ",".join(map(str, fails))))
+    # 11/29: a leg with no logs showed every gate N/A and printed CLEAN (Ingram/Morant/Nurkic on new teams). No data is not clean.
+    nodata = not fails and all(g.get(i, (NA, ""))[0] == NA for i in (2, 3, 4, 5, 6))
+    print("\n%s  ->  %s" % (label, "NO DATA (not clean)" if nodata else "CLEAN" if not fails else "FAILS gate " + ",".join(map(str, fails))))
+    if nodata:
+        return False
     names = {1: "LINE", 2: "RULE", 3: "VALUE", 4: "FORM", 5: "PROJ", 6: "ROLE", 7: "DEFENSE", 8: "H2H", 9: "CONTEXT"}
     for i in range(1, 10):
         s, note = g.get(i, (NA, ""))

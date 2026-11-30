@@ -14,6 +14,9 @@ import _stack as S
 
 CT = S.CT
 norm = lambda s: re.sub(r"[^a-z]", "", (s or "").lower())
+# 11/24 user wants more stat variety: WIDE=1 builds every gradable NBA/NHL stat into edge_rows_wide.json (live model untouched)
+import os as _os
+WIDE = bool(_os.environ.get("WIDE"))
 REAL = {"nba": {"Points", "Rebounds", "Assists", "Pts+Rebs+Asts", "Pts+Rebs", "Pts+Asts", "Rebs+Asts", "3-PT Made"},
         "nhl": {"Shots On Goal", "Points", "Assists"}}
 SH = {"nba": {"Points": "points", "Rebounds": "rebounds", "Assists": "assists", "3-PT Made": "threes made", "Pts+Rebs+Asts": "pts & rebs & asts"},
@@ -86,13 +89,13 @@ def build():
                     if b:
                         gap = ln - min(b.items(), key=lambda kv: abs(kv[1][1] - .5))[0][1]
                 rows.append(dict(sp=sp, day=day, player=o["pl"], stat=st, line=ln, act=act, over=int(act > ln),
-                                 real=st in REAL[sp] and statistics.mean(m[-5:]) >= (20 if sp == "nba" else 14),
+                                 real=(WIDE or st in REAL[sp]) and statistics.mean(m[-5:]) >= (20 if sp == "nba" else 14),
                                  so=sum(x > ln for x in v) / len(v), l5o=sum(x > ln for x in v[-5:]), l10o=sum(x > ln for x in v[-10:]) / len(v[-10:]),
                                  avg_rel=(statistics.mean(v) - ln) / max(ln, 1), med_rel=(statistics.median(v) - ln) / max(ln, 1),
                                  po=r["po"], pu=r["pu"], z=r["z"], defn=f, min5=statistics.mean(m[-5:]), min_tr=statistics.mean(m[-3:]) / statistics.mean(m),
                                  rest=rest, move=ln - o["open"][1], mkt=mk, gap=gap, last2o=sum(x > ln for x in v[-2:]), n=len(v)))
             print("  %s %s: %d rows so far" % (sp, day, len(rows)), flush=True)
-    json.dump(rows, open("edge_rows.json", "w"))
+    json.dump(rows, open("edge_rows_wide.json" if WIDE else "edge_rows.json", "w"))
     print("built %d rows" % len(rows))
 
 

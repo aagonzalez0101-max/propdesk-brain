@@ -11,3 +11,7 @@ __pycache__/
 .playwright-cli/
 data/btc_1m.csv
 data/ppcache/
+
+# Kalshi API credentials -- never commit
+kalshi.key
+.env

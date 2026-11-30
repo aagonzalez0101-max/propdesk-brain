@@ -285,11 +285,15 @@ def tonight(day, train_path="edge_rows.json", N=10, run=""):
             if r["sp"] not in Dc:
                 Dc[r["sp"]] = S2.Data(day, r["sp"])
             g, _ = K.check_team_leg(r["sp"], r["player"], r["stat"], r["line"], s, Dc[r["sp"]])
-            # 11/23 MONDAY REVIEW: form/proj/role/defense/h2h gates did NOT improve the 29-day replay (+$520 vs +$580 raw) -> only
-            # the SAFETY gates block a model leg: 1 = line live, 9 = context (new teammate absence on an under, bad line move).
-            bad = [k for k in (1, 9) if g.get(k, (K.NA,))[0] == K.F]
+            # 11/23 MONDAY REVIEW: form/proj/role/defense/h2h gates did NOT improve the 29-day replay (+$520 vs +$580 raw), so only
+            # gates 1 + 9 blocked. 11/30 MONDAY REVIEW (user): the posted plan put legs on #card that failed rule/value/form/proj
+            # (Keegan Murray U19: proj 20.2, 4 gates failed) -> a plan leg must now be CLEAN on ALL gates 1-9, and a leg with no
+            # data on gates 2-6 is not clean. Fewer (often zero) plan posts is the expected cost; the paper log keeps grading.
+            bad = [k for k in range(1, 10) if g.get(k, (K.NA,))[0] == K.F]
             if bad:
                 gate_why[r["player"]] = "gate %s: %s" % (bad[0], g[bad[0]][1][:60]); return False
+            if all(g.get(k, (K.NA,))[0] == K.NA for k in (2, 3, 4, 5, 6)):
+                gate_why[r["player"]] = "no data on gates 2-6"; return False
             return True
     except Exception as e:
         print("  (gate check unavailable: %s -- form filter only)" % e)
