@@ -10,6 +10,7 @@ Rules (what 11/29-11/30 measured):
   quote  : accept only if the market maker's price keeps >= 90% of the leg-price payout.
   sizing : 5% of cash per combo, max 4 combos a run, max 8 a day, never a leg already used today, stop if cash < $10.
     python _kalshi_auto.py          # price + place (DRYRUN=1: show what it would buy, place nothing)
+    python _kalshi_auto.py ladder [status]   # one ~2x rung a day, whole stack (kalshi_ladder_live.json)
     python _kalshi_auto.py grade    # settle PENDING Kalshi rows in live_paper.jsonl from Kalshi settlements
 """
 import os, sys, json, time, datetime, itertools
@@ -170,5 +171,91 @@ def grade():
     print("graded %d" % n)
 
 
+# ---------------- LADDER (12/1, user: "$10 start, build it and place rung 1") ----------------
+# One rung a day, the whole stack rides a ~2x combo of 2 (else 3) legs from the measured 68-86c band (paper: legs 86.2% vs
+# 73.6% price, n=87, 11/24-11/30). Rung 4 win -> bank half. Bust -> restart at START. State: kalshi_ladder_live.json.
+LADDER = "kalshi_ladder_live.json"
+L_START, L_BANK_AT, L_LO, L_HI = 10.0, 4, .45, .55
+
+
+def lstate():
+    if os.path.exists(LADDER):
+        return json.load(open(LADDER, encoding="utf-8"))
+    return dict(start=L_START, stack=L_START, rung=0, banked=0.0, busts=0, pending=None, history=[])
+
+
+def lsave(S):
+    json.dump(S, open(LADDER, "w", encoding="utf-8"), indent=1)
+
+
+def lbuild(P):
+    best = None
+    for k in (2, 3):
+        for C in itertools.combinations(P, k):
+            if len({c["game"] for c in C}) < k:
+                continue
+            prod = 1.0
+            for c in C:
+                prod *= c["ask"]
+            if L_LO <= prod <= L_HI:
+                ev = 1.0
+                for c in C:
+                    ev *= c["p"] / c["ask"]
+                if best is None or ev > best[2]:
+                    best = (list(C), prod, ev)
+        if best:
+            return best
+    return None
+
+
+def ladder():
+    S = lstate()
+    if S["pending"]:
+        grade()
+        row = next((r for r in ledger_rows() if r.get("ticker") == S["pending"]["ticker"]), None)
+        res = row and row.get("result")
+        if res == "W":
+            S["rung"] += 1; S["stack"] = round(float(row["to_return"]), 2)
+            S["history"].append(dict(day=S["pending"]["day"], rung=S["rung"], result="W", stack=S["stack"]))
+            if S["rung"] == L_BANK_AT:
+                half = round(S["stack"] / 2, 2); S["banked"] = round(S["banked"] + half, 2); S["stack"] = round(S["stack"] - half, 2)
+                print("RUNG %d HIT -> banked $%.2f" % (S["rung"], half))
+            S["pending"] = None
+        elif res == "L":
+            S["history"].append(dict(day=S["pending"]["day"], rung=S["rung"] + 1, result="L", stack=0))
+            S["busts"] += 1; S["rung"] = 0; S["stack"] = S["start"]; S["pending"] = None
+            print("BUST -> restart at $%.2f" % S["start"])
+        else:
+            print("rung %d still PENDING (%s)" % (S["rung"] + 1, S["pending"]["ticker"])); lsave(S); return
+        lsave(S)
+    print("LADDER  rung %d  stack $%.2f  banked $%.2f  busts %d" % (S["rung"], S["stack"], S["banked"], S["busts"]))
+    if ARGS[1:2] == ["status"]:
+        return
+    if any(h["day"] == now().date().isoformat() for h in S["history"]):
+        print("already played a rung today"); return
+    usedlegs, _ = used_today()
+    P = [o for o in pool() if o["name"] not in usedlegs and o["ticker"] not in usedlegs]
+    b = lbuild(P)
+    if not b:
+        print("no ~2x combo from %d clean legs -- skip today" % len(P)); return
+    legs, prod, ev = b
+    tag = " + ".join("%s %s (%s, @%.2f ours %.0f%%)" % (l["desc"], l["side"].upper(), l["why"], l["ask"], 100 * l["p"]) for l in legs)
+    print("RUNG %d: $%.2f on %.2fx (model EV x%.2f): %s" % (S["rung"] + 1, S["stack"], 1 / prod, ev, tag))
+    if DRY:
+        return
+    got, err = place(legs, prod, S["stack"])
+    if err:
+        print("SKIP (%s)" % err); return
+    mt, c, px = got
+    row = dict(date=now().date().isoformat(), game_date=now().date().isoformat(), kind="LIVE", mode="LIVE", book="Kalshi", funding="cash (ladder)",
+               sport="NBA", ts=now().isoformat(timespec="seconds"), market="Kalshi LADDER rung %d (%d legs, %.2fx)" % (S["rung"] + 1, len(legs), 1 / px),
+               legs=["%s %s (%s)" % (l["desc"], l["side"].upper(), l["why"]) for l in legs], leg_tickers=["%s %s" % (l["ticker"], l["side"]) for l in legs],
+               contracts=c, odds_price=px, stake=round(c * px, 2), to_return=c, result="PENDING", net=None, ticker=mt,
+               system_tag="KALSHI LADDER: $10 start, 68-86c band, ~2x rung")
+    open(LEDGER, "a", encoding="utf-8").write(json.dumps(row) + "\n")
+    S["pending"] = dict(day=now().date().isoformat(), ticker=mt, stake=row["stake"], to_return=c); lsave(S)
+    print("BOUGHT rung %d: $%.2f -> $%.2f" % (S["rung"] + 1, row["stake"], c))
+
+
 if __name__ == "__main__":
-    grade() if ARGS[:1] == ["grade"] else run()
+    grade() if ARGS[:1] == ["grade"] else ladder() if ARGS[:1] == ["ladder"] else run()
