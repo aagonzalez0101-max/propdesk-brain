@@ -14,6 +14,7 @@ shown, never silently passed). A leg is CLEAN only with zero FAILs. Then the sli
    10 CARD      2-picks, distinct games, one player per card ($15 cap is on the user)
     python _check.py "nba|Gui Santos|Points|7.5|under" "nhl|Anton Frondell|Shots On Goal|2|under"
     python _check.py --scan nba        # every NBA leg with sharp 52%+ -> gates, CLEAN ones first   (also: nhl)
+    python _check.py --probation nba   # 12/2: niche-stat PROBATION rules (paper) on tonight's board -> probation_niche.jsonl
     python _check.py --all             # "run the board": EVERY sport on PP, all gates + add-ons, one table + the slips
 """
 import sys, os, json, statistics, collections, datetime, urllib.request
@@ -47,7 +48,9 @@ def injuries():
             for i in t.get("injuries", []):
                 st[i["athlete"]["displayName"]] = i.get("status") or ""
                 if (i.get("status") or "").lower() == "out":
-                    out[t.get("abbreviation") or t.get("displayName")].append(i["athlete"]["displayName"])
+                    # 12/2 FIX: the team record has no "abbreviation" -> keyed "Detroit Pistons" while legs use "DET", so the gate-9
+                    # NEW-absence check never matched. The athlete's team carries the ESPN code (same codes as the board + nba_box).
+                    out[(i["athlete"].get("team") or {}).get("abbreviation") or t.get("displayName")].append(i["athlete"]["displayName"])
         _cache["inj"] = (st, out)
     return _cache["inj"]
 
@@ -113,9 +116,17 @@ def check_team_leg(sp, player, stat, line, side, D):
     fl = S.first_line(player, stat, DAY, {"nba": 7, "nhl": 8}[sp])          # opening PP line (cloud archive) -> line move feeds the
     move = None if fl is None else line - fl                                # MINUTES FALLING + PP RAISED rule (64%), was always None
     f = dict(line=line, min_tr=min_tr, move=move, rest=rest, med_rel=(statistics.median(v) - line) / max(line, 1), dvp=dv, mkt=mk_side,
-             season=sea, l10=l10 / 10)
-    rules = [lab.split(":")[0].split("[")[0].strip() for s_, lab, t, pct, test in S.EDGE.get(sp, []) if s_ == side and test(f)]
-    g[2] = (P, "; ".join(rules)) if rules else (F, "no measured %s rule fires" % side)
+             season=sea, l10=l10 / 10, stat=stat)
+    # 12/2 FIX: EDGE rules were measured on S.REAL stats only -- they fired on niche stats (Mamukelashvili FGA showed CLEAN off HOT+MIN FALLING)
+    rules = [lab.split(":")[0].split("[")[0].strip() for s_, lab, t, pct, test in S.EDGE.get(sp, [])
+             if s_ == side and stat in S.REAL.get(sp, ()) and test(f)]
+    prob = [lab.split("[")[0].strip() for s_, lab, t, pct, test in S.PROBATION.get(sp, []) if s_ == side and test(f)]
+    if rules:
+        g[2] = (P, "; ".join(rules + prob))
+    elif prob:                                                           # 12/2: probation rules show but never make a leg clean
+        g[2] = (F, "; ".join(prob) + " -- paper only")
+    else:
+        g[2] = (F, "no measured %s rule fires" % side)
     if mk_side is None:
         g[3] = (NA, "no sharp price at %g yet" % line)
     else:
@@ -435,9 +446,43 @@ def show(label, g):
     return not fails
 
 
+def probation(sp="nba"):
+    """12/2: every niche PP standard line tonight, both sides, through the gates; legs where a PROBATION rule fires are printed and
+    logged to probation_niche.jsonl (one row per day/player/stat/side) for `_niche_bt.py grade`. Paper only."""
+    D = S.Data(DAY, sp)
+    B = [r for r in S.board(DAY, sp) if r["stat"] in S.NICHE]
+    print("probation scan: %d niche %s lines on PP today" % (len(B), sp.upper()))
+    LOG = "probation_niche.jsonl"
+    done = set()
+    if os.path.exists(LOG):
+        done = {(r["day"], r["player"], r["stat"], r["side"]) for r in map(json.loads, open(LOG, encoding="utf-8"))}
+    hits = []
+    for r in B:
+        for side in ("over", "under"):
+            g, gm = check_team_leg(sp, r["player"], r["stat"], float(r["line"]), side, D)
+            if "PROBATION" not in g.get(2, ("", ""))[1]:
+                continue
+            fails = [i for i in g if i != 2 and g[i][0] == F]
+            hits.append((len(fails), r, side, g, fails))
+    hits.sort(key=lambda h: h[0])
+    with open(LOG, "a", encoding="utf-8") as f:
+        for nf, r, side, g, fails in hits:
+            show("%s %s %s %g %s  [other gates failing: %s]" % (sp.upper(), r["player"], r["stat"], float(r["line"]), side.upper(),
+                                                                  ",".join(map(str, fails)) or "none"), g)
+            k = (DAY, r["player"], r["stat"], side)
+            if k not in done:
+                f.write(json.dumps(dict(day=DAY, player=r["player"], team=r.get("team"), opp=r.get("opp"), stat=r["stat"],
+                                        line=float(r["line"]), side=side, rule=g[2][1], other_fails=fails,
+                                        ts=datetime.datetime.now(CT).isoformat(timespec="seconds"))) + "\n")
+                done.add(k)
+    print("\n%d probation hits (%d with every other gate passing) -> %s" % (len(hits), sum(h[0] == 0 for h in hits), LOG))
+
+
 def main(args):
     if args[:1] == ["--all"]:
         return run_all()
+    if args[:1] == ["--probation"]:
+        return probation(args[1] if len(args) > 1 else "nba")
     legs, games, players = [], [], []
     D = {}
     if args[:1] == ["--scan"]:

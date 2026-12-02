@@ -261,6 +261,19 @@ EDGE = {"nba": [
      lambda f: f["mkt"] is not None and f["mkt"] >= .55 and f["season"] >= .6)]}
 
 
+# ---- 12/2 NICHE PROBATION (user: "yes wire them in"). _niche_bt.py, PP closing standard lines 10/31-12/01 (20,146 niche legs), found 1st
+# half / held 2nd half, and held on the 11/24 build too. NOT money: gate 2 shows them as PROBATION (never clean); `_check.py --probation nba`
+# logs every hit to probation_niche.jsonl and `_niche_bt.py grade` settles them. Go-live review: Monday, needs a forward record.
+NICHE = {"FG Attempted", "FG Made", "Two Pointers Attempted", "Two Pointers Made", "3-PT Attempted", "Free Throws Attempted",
+         "Free Throws Made", "Offensive Rebounds", "Defensive Rebounds", "Blocked Shots", "Steals", "Blks+Stls", "Turnovers",
+         "Personal Fouls", "Fantasy Score"}
+PROBATION = {"nba": [
+    ("under", "PROBATION DREB UNDER vs TOUGH D 5%+  [niche bt 88-47 65.2%, halves 69.6/62.9]", 2, 65,
+     lambda f: f.get("stat") == "Defensive Rebounds" and f["dvp"] is not None and f["dvp"] <= -.05),
+    ("over", "PROBATION NICHE OVER: FORM + PP LOWERED THE LINE  [niche bt 182-112 61.9%, halves 60.6/63.4]", 2, 62,
+     lambda f: f.get("stat") in NICHE and f["season"] >= .6 and f["l10"] >= .6 and f["move"] is not None and f["move"] < 0)]}
+
+
 def _market(day, sp):
     """sharp-book P(over) at PP's exact line from today's _xcheck.py run (site/xcheck.json); stale or missing file -> no market rules."""
     try:

@@ -60,6 +60,7 @@ def lines(day, log):
         ("CFB key-number spreads", ["_cfb.py", "board", day], 300),
         ("CS2 paper card", ["_cs2_live.py", "card"], 900),
         ("CS2 SLIPS (measured rule)", ["_cs2_card.py", cday], 300),
+        ("CS2 TOP-3 LOWERS paper + fresh-window record (12/2: every day)", ["_cs2_top3.py"], 120),
         ("Valorant paper card", ["_val_live.py", "card"], 900),
         ("ESPORTS H2H cards: CS2 v4 own+h2h, VAL/Dota h2h-under (paper, 10/26)", ["_es_h2h.py", cday], 900),
         ("SINGLES vs PARLAYS: FanDuel price on every PP leg bet today (10/27)", ["_single_check.py", "snap"], 600),
