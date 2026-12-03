@@ -78,5 +78,16 @@ def record():
     print("  money bar: 14+ days AND 57.7%%+ -> %s" % ("CLEARED -- propose at the Monday review" if ok else "not yet (%d/14 days)" % days))
 
 
+def clean():
+    """grade cs2_clean_paper.jsonl (10-gate CLEAN CS2 legs, paper) from cs2_paper results"""
+    res = {(r.get("match_id"), r.get("pid"), r["stat"]): r.get("result") for r in rows() if r["side"] == "lower"}
+    w = l = 0
+    for x in map(json.loads, open("cs2_clean_paper.jsonl", encoding="utf-8")):
+        g = res.get((x["match_id"], x["pid"], x["stat"]))
+        w += g == "W"; l += g == "L"
+        print("  %s %-10s %-26s U%-5s %s" % (x["day"], x["player"], x["stat"], x["line"], g or "pending"))
+    print("CS2 10-gate CLEAN (paper): %d-%d" % (w, l))
+
+
 if __name__ == "__main__":
-    record() if sys.argv[1:2] == ["record"] else today()
+    {"record": record, "clean": clean}.get(sys.argv[1] if sys.argv[1:] else "", today)()

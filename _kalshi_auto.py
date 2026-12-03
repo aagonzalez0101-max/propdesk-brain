@@ -24,6 +24,7 @@ LEDGER = "live_paper.jsonl"
 DRY = bool(os.environ.get("DRYRUN"))
 STAKE_PCT, MAX_RUN, MAX_DAY, MIN_CASH, KEEP = .05, 4, 8, 10.0, .90
 COL = "KXMVECROSSCATEGORY-R"
+SPORTS_ON = ("NBA", "NHL")                 # NHL live 12/3 (user: NBA never got a long paper run either); off if NHL legs < 75% after 20
 
 
 def now():
@@ -47,8 +48,14 @@ def used_today():
 def pool():
     OWN, INJ = A.own_rates(), A.injuries()
     out, t0 = [], datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=45)
-    for c in A.candidates("NBA"):
-        kind, m, desc, pf, name, canon, start = c[:7]
+    cands = []
+    for sp in SPORTS_ON:                                   # 12/2: NHL props added (paper 68-86c 22-4, same filters as NBA)
+        try:
+            cands += [(sp,) + tuple(c) for c in A.candidates(sp)]
+        except Exception as e:
+            print("  %s candidates failed: %s" % (sp, str(e)[:80]))
+    for c in cands:
+        sp = c[0]; kind, m, desc, pf, name, canon, start = c[1:8]
         if kind != "PROP" or not start or datetime.datetime.fromisoformat(start.replace("Z", "+00:00")) <= t0:
             continue
         if INJ.get(name.lower()) in ("out", "doubtful", "questionable", "day-to-day"):
@@ -70,7 +77,7 @@ def pool():
                 continue
             hit = sum(x > k for x in v) if side == "yes" else sum(x <= k for x in v)
             out.append(dict(ticker=m["ticker"], side=side, ask=ask, p=p, edge=p - ask - A.fee(ask), desc=desc, name=name,
-                            game=m["event_ticker"].split("-")[1], why="%d/%d season, L10 %d/10" % (hit, len(v), round(10 * l10s))))
+                            game=m["event_ticker"].split("-")[1], sport=sp, why="%d/%d season, L10 %d/10" % (hit, len(v), round(10 * l10s))))
             break
     best = {}
     for o in sorted(out, key=lambda o: -o["edge"]):           # one rung per player
@@ -141,7 +148,7 @@ def run():
             print("SKIP (%s): %s" % (err, tag)); continue
         mt, c, px = got
         row = dict(date=now().date().isoformat(), game_date=now().date().isoformat(), kind="LIVE", mode="LIVE", book="Kalshi", funding="cash",
-                   sport="NBA", ts=now().isoformat(timespec="seconds"), market="Kalshi auto combo (%d legs, %.2fx)" % (len(legs), 1 / px),
+                   sport="+".join(sorted({l.get("sport", "NBA") for l in legs})), ts=now().isoformat(timespec="seconds"), market="Kalshi auto combo (%d legs, %.2fx)" % (len(legs), 1 / px),
                    legs=["%s %s (%s)" % (l["desc"], l["side"].upper(), l["why"]) for l in legs], leg_tickers=["%s %s" % (l["ticker"], l["side"]) for l in legs],
                    contracts=c, odds_price=px, stake=round(c * px, 2), to_return=c, result="PENDING", net=None, ticker=mt,
                    system_tag="KALSHI AUTO: 70-85c own-rate 3-leg combo")
@@ -205,7 +212,7 @@ def team_legs():
             if not (.68 <= ask <= .86) or not bid or ask - bid > .06 or p - ask - A.fee(ask) < .02:
                 continue
             out.append(dict(ticker=m["ticker"], side=side, ask=ask, p=p, edge=p - ask - A.fee(ask), desc=desc, name=m["event_ticker"],
-                            game=m["event_ticker"].split("-")[1], why="%s, sharp fair %.0f%%" % (kind, 100 * p)))
+                            game=m["event_ticker"].split("-")[1], sport="NBA", why="%s, sharp fair %.0f%%" % (kind, 100 * p)))
     return out
 
 
